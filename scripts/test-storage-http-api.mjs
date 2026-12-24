@@ -163,8 +163,15 @@ async function run() {
       pubUp.error,
       'Direct client upload to public_media must be rejected'
     );
+    const pubDl = await clientA.storage
+      .from('public_media')
+      .download(`${pharmA}/nonexistent.png`);
+    assert.ok(
+      pubDl.error,
+      'Direct client download from private public_media must be rejected'
+    );
     console.log(
-      'CHECK 3 PASS: Cross-tenant upload/download & public_media direct upload rejected.'
+      'CHECK 3 PASS: Cross-tenant upload/download & public_media direct access rejected.'
     );
 
     // 4. MIME restriction (SVG/HTML blocked)

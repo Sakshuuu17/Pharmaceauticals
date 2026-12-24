@@ -56,6 +56,18 @@ export default async function AdminLayout({
                 Overview
               </Link>
               <Link
+                href="/admin/applications"
+                className="text-muted-foreground hover:text-primary text-sm font-medium"
+              >
+                Applications
+              </Link>
+              <Link
+                href="/admin/documents"
+                className="text-muted-foreground hover:text-primary text-sm font-medium"
+              >
+                Documents
+              </Link>
+              <Link
                 href="/admin/users"
                 className="text-muted-foreground hover:text-primary text-sm font-medium"
               >

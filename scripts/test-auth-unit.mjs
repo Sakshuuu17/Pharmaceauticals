@@ -4,6 +4,7 @@ import { sanitizeRedirectPath } from '../src/lib/security/redirect.ts';
 import { getTrustedClientIp } from '../src/lib/security/client-ip.ts';
 import {
   createLocalDevRateLimiter,
+  createUpstashRestRateLimiter,
   enforceAuthRateLimit,
 } from '../src/lib/security/rate-limit.ts';
 import {
@@ -116,6 +117,156 @@ test('enforceAuthRateLimit allows within threshold, blocks over threshold, and f
       delete process.env.NEXT_PUBLIC_SITE_URL;
     } else {
       process.env.NEXT_PUBLIC_SITE_URL = prevSiteUrl;
+    }
+  }
+});
+
+test('createUpstashRestRateLimiter validates pipeline responses and fails closed on all ambiguous or error results (RL-AUD-01)', async () => {
+  const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const prevToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const prevVercelEnv = process.env.VERCEL_ENV;
+
+  try {
+    process.env.VERCEL_ENV = 'production';
+    process.env.UPSTASH_REDIS_REST_URL = 'https://upstash.example.invalid';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+
+    // 1. Valid pipeline succeeds and enforces 120 req / 60s limit
+    const okLimiter = createUpstashRestRateLimiter(
+      async () =>
+        new Response(
+          JSON.stringify([{ result: 1 }, { result: 1 }, { result: 60 }]),
+          { status: 200 }
+        )
+    );
+    assert.ok(okLimiter);
+    const allowed = await enforceAuthRateLimit(
+      'public_document_delivery',
+      '203.0.113.5',
+      okLimiter
+    );
+    assert.equal(allowed.allowed, true);
+    assert.equal(allowed.remaining, 119);
+    assert.equal(allowed.resetAfterSeconds, 60);
+
+    // Over-limit INCR (121 > 120) -> 429 RATE_LIMITED
+    const overLimiter = createUpstashRestRateLimiter(
+      async () =>
+        new Response(
+          JSON.stringify([{ result: 121 }, { result: 0 }, { result: 42 }]),
+          { status: 200 }
+        )
+    );
+    assert.ok(overLimiter);
+    await assert.rejects(
+      () =>
+        enforceAuthRateLimit(
+          'public_document_delivery',
+          '203.0.113.5',
+          overLimiter
+        ),
+      (err) => err?.status === 429 && err?.code === 'RATE_LIMITED'
+    );
+
+    // 2. All failure / ambiguous responses MUST fail closed with 503 RATE_LIMITER_UNAVAILABLE
+    const failCases = [
+      {
+        name: 'HTTP 200 with INCR command error',
+        impl: async () =>
+          new Response(
+            JSON.stringify([
+              { error: 'ERR max daily request limit exceeded' },
+              { result: 1 },
+              { result: 60 },
+            ]),
+            { status: 200 }
+          ),
+      },
+      {
+        name: 'HTTP 200 with EXPIRE command error',
+        impl: async () =>
+          new Response(
+            JSON.stringify([
+              { result: 1 },
+              { error: 'ERR syntax error' },
+              { result: 60 },
+            ]),
+            { status: 200 }
+          ),
+      },
+      {
+        name: 'Missing pipeline result',
+        impl: async () => new Response(JSON.stringify([]), { status: 200 }),
+      },
+      {
+        name: 'Missing INCR result',
+        impl: async () =>
+          new Response(JSON.stringify([{}, { result: 1 }, { result: 60 }]), {
+            status: 200,
+          }),
+      },
+      {
+        name: 'Malformed JSON',
+        impl: async () => new Response('not-json{', { status: 200 }),
+      },
+      {
+        name: 'Invalid result types',
+        impl: async () =>
+          new Response(
+            JSON.stringify([{ result: '1' }, { result: 1 }, { result: 60 }]),
+            { status: 200 }
+          ),
+      },
+      {
+        name: 'Invalid TTL',
+        impl: async () =>
+          new Response(
+            JSON.stringify([{ result: 1 }, { result: 1 }, { result: -1 }]),
+            { status: 200 }
+          ),
+      },
+      {
+        name: 'HTTP 500',
+        impl: async () => new Response('Internal Error', { status: 500 }),
+      },
+      {
+        name: 'Network failure',
+        impl: async () => {
+          throw new Error('ECONNREFUSED');
+        },
+      },
+    ];
+
+    for (const fc of failCases) {
+      const limiter = createUpstashRestRateLimiter(fc.impl);
+      assert.ok(limiter, `Expected limiter for ${fc.name}`);
+      await assert.rejects(
+        () =>
+          enforceAuthRateLimit(
+            'public_document_delivery',
+            '203.0.113.5',
+            limiter
+          ),
+        (err) =>
+          err?.status === 503 && err?.code === 'RATE_LIMITER_UNAVAILABLE',
+        `Expected 503 fail-closed for: ${fc.name}`
+      );
+    }
+  } finally {
+    if (prevUrl === undefined) {
+      delete process.env.UPSTASH_REDIS_REST_URL;
+    } else {
+      process.env.UPSTASH_REDIS_REST_URL = prevUrl;
+    }
+    if (prevToken === undefined) {
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    } else {
+      process.env.UPSTASH_REDIS_REST_TOKEN = prevToken;
+    }
+    if (prevVercelEnv === undefined) {
+      delete process.env.VERCEL_ENV;
+    } else {
+      process.env.VERCEL_ENV = prevVercelEnv;
     }
   }
 });

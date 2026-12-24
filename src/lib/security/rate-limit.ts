@@ -1,7 +1,18 @@
 import { ApiError } from '@/lib/http/errors';
 
 export type AuthRateLimitAction =
-  'register' | 'login' | 'forgot_password' | 'reset_password';
+  | 'register'
+  | 'login'
+  | 'forgot_password'
+  | 'reset_password'
+  | 'onboarding_draft'
+  | 'onboarding_submit'
+  | 'admin_decision'
+  | 'profile_update'
+  | 'document_upload'
+  | 'document_signed_url'
+  | 'document_review'
+  | 'public_document_delivery';
 
 export interface RateLimitRule {
   limit: number;
@@ -14,6 +25,14 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, RateLimitRule> =
     login: { limit: 10, windowSeconds: 900 },
     forgot_password: { limit: 3, windowSeconds: 3600 },
     reset_password: { limit: 5, windowSeconds: 3600 },
+    onboarding_draft: { limit: 10, windowSeconds: 3600 },
+    onboarding_submit: { limit: 10, windowSeconds: 3600 },
+    admin_decision: { limit: 60, windowSeconds: 3600 },
+    profile_update: { limit: 30, windowSeconds: 3600 },
+    document_upload: { limit: 20, windowSeconds: 3600 },
+    document_signed_url: { limit: 60, windowSeconds: 3600 },
+    document_review: { limit: 60, windowSeconds: 3600 },
+    public_document_delivery: { limit: 120, windowSeconds: 60 },
   };
 
 export interface RateLimitDecision {
@@ -84,6 +103,102 @@ export function createLocalDevRateLimiter(): RateLimiterBackend {
 
 const localDevLimiter = createLocalDevRateLimiter();
 
+interface UpstashPipelineItem {
+  result?: unknown;
+  error?: unknown;
+}
+
+/**
+ * Optional Upstash Redis REST backend using native fetch (no extra package).
+ * Active only when UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are set.
+ * Fails closed on any HTTP, JSON, pipeline, or Redis command-level error.
+ */
+export function createUpstashRestRateLimiter(
+  fetchImpl: typeof fetch = fetch
+): RateLimiterBackend | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) {
+    return null;
+  }
+
+  return {
+    async check(
+      key: string,
+      limit: number,
+      windowSeconds: number
+    ): Promise<RateLimitDecision> {
+      const pipelineUrl = `${url.replace(/\/$/, '')}/pipeline`;
+      const res = await fetchImpl(pipelineUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify([
+          ['INCR', key],
+          ['EXPIRE', key, windowSeconds, 'NX'],
+          ['TTL', key],
+        ]),
+        cache: 'no-store',
+      });
+
+      if (!res.ok) {
+        throw new Error(`Upstash rate-limit HTTP ${res.status}`);
+      }
+
+      const payload: unknown = await res.json();
+      if (!Array.isArray(payload) || payload.length < 3) {
+        throw new Error('Invalid Upstash pipeline response.');
+      }
+
+      for (let i = 0; i < 3; i += 1) {
+        const item = payload[i] as UpstashPipelineItem | null | undefined;
+        if (
+          !item ||
+          typeof item !== 'object' ||
+          (item.error !== undefined && item.error !== null)
+        ) {
+          throw new Error(`Upstash pipeline command ${i} failed.`);
+        }
+      }
+
+      const incrResult = (payload[0] as UpstashPipelineItem).result;
+      const expireResult = (payload[1] as UpstashPipelineItem).result;
+      const ttlResult = (payload[2] as UpstashPipelineItem).result;
+
+      if (
+        typeof incrResult !== 'number' ||
+        !Number.isInteger(incrResult) ||
+        incrResult < 1
+      ) {
+        throw new Error('Invalid Upstash INCR result.');
+      }
+
+      if (
+        typeof expireResult !== 'number' ||
+        (expireResult !== 0 && expireResult !== 1)
+      ) {
+        throw new Error('Invalid Upstash EXPIRE result.');
+      }
+
+      if (
+        typeof ttlResult !== 'number' ||
+        !Number.isInteger(ttlResult) ||
+        ttlResult < 1
+      ) {
+        throw new Error('Invalid Upstash TTL result.');
+      }
+
+      return {
+        allowed: incrResult <= limit,
+        remaining: Math.max(0, limit - incrResult),
+        resetAfterSeconds: ttlResult,
+      };
+    },
+  };
+}
+
 function isLocalDevelopmentOrigin(): boolean {
   if (process.env.VERCEL_ENV === 'production') {
     return false;
@@ -98,9 +213,10 @@ function isLocalDevelopmentOrigin(): boolean {
 }
 
 /**
- * Enforces rate limiting on authentication mutations.
- * Fails CLOSED (`503 RATE_LIMITER_UNAVAILABLE`) when no distributed backend
- * is available in non-local deployments or when the backend errors.
+ * Enforces rate limiting on authentication and public delivery endpoints.
+ * Uses Upstash Redis REST when configured; falls back to local dev counter only
+ * on localhost/non-production; fails CLOSED (`503 RATE_LIMITER_UNAVAILABLE`)
+ * when no distributed backend is available in production.
  */
 export async function enforceAuthRateLimit(
   action: AuthRateLimitAction,
@@ -111,7 +227,9 @@ export async function enforceAuthRateLimit(
   const key = `auth:${action}:${clientIp}`;
 
   const activeBackend =
-    backend ?? (isLocalDevelopmentOrigin() ? localDevLimiter : null);
+    backend ??
+    createUpstashRestRateLimiter() ??
+    (isLocalDevelopmentOrigin() ? localDevLimiter : null);
 
   if (!activeBackend) {
     throw new ApiError(

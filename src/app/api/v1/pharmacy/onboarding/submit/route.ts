@@ -1,0 +1,54 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { requirePharmacyMembership } from '@/lib/auth/guards';
+import { errorResponse, handleApiError } from '@/lib/http/errors';
+import { getTrustedClientIp } from '@/lib/security/client-ip';
+import { enforceAuthRateLimit } from '@/lib/security/rate-limit';
+import { submitApplicationSchema } from '@/lib/validation/onboarding';
+import { submitPharmacyApplication } from '@/services/pharmacy/onboarding.service';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: NextRequest) {
+  try {
+    const ipAddress = getTrustedClientIp(request.headers);
+    await enforceAuthRateLimit('onboarding_submit', ipAddress);
+
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return errorResponse(400, 'INVALID_JSON', 'Invalid JSON request body.');
+    }
+
+    const parsed = submitApplicationSchema.safeParse(body);
+    if (!parsed.success) {
+      return errorResponse(
+        400,
+        'VALIDATION_ERROR',
+        parsed.error.issues[0]?.message ?? 'Invalid submission payload.'
+      );
+    }
+
+    const context = await requirePharmacyMembership(
+      ['owner', 'admin'],
+      parsed.data.pharmacyId
+    );
+
+    const result = await submitPharmacyApplication(
+      context,
+      parsed.data,
+      ipAddress
+    );
+
+    return NextResponse.json(
+      {
+        ok: true,
+        applicationId: result.applicationId,
+        status: result.status,
+      },
+      { status: 200 }
+    );
+  } catch (err) {
+    return handleApiError(err);
+  }
+}

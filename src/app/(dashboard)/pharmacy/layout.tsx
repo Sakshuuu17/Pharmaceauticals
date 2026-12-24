@@ -1,9 +1,7 @@
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
 import { ShieldCheck } from 'lucide-react';
 import { requireAuthenticatedUser } from '@/lib/auth/guards';
-import { ApiError } from '@/lib/http/errors';
-import { getActivePharmacyMemberships } from '@/services/auth/session.service';
+import { runPageGuard } from '@/lib/auth/page-guards';
 import { ForbiddenView } from '@/components/auth/forbidden-view';
 import { SignOutButton } from '@/components/auth/sign-out-button';
 
@@ -14,21 +12,14 @@ export default async function PharmacyLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  let context;
-  try {
-    context = await requireAuthenticatedUser();
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) {
-      redirect('/login?next=/pharmacy');
-    }
-    const msg =
-      err instanceof ApiError
-        ? err.message
-        : 'Your account cannot access this workspace.';
-    return <ForbiddenView message={msg} />;
+  const guard = await runPageGuard(
+    () => requireAuthenticatedUser(),
+    '/pharmacy'
+  );
+  if (!guard.ok) {
+    return <ForbiddenView message={guard.forbiddenMessage} />;
   }
-
-  const memberships = await getActivePharmacyMemberships(context.userId);
+  const context = guard.data;
 
   return (
     <div className="bg-secondary/30 min-h-screen">
@@ -60,6 +51,24 @@ export default async function PharmacyLayout({
                 Overview
               </Link>
               <Link
+                href="/pharmacy/onboarding"
+                className="text-muted-foreground hover:text-primary text-sm font-medium"
+              >
+                Onboarding
+              </Link>
+              <Link
+                href="/pharmacy/profile"
+                className="text-muted-foreground hover:text-primary text-sm font-medium"
+              >
+                Profile
+              </Link>
+              <Link
+                href="/pharmacy/documents"
+                className="text-muted-foreground hover:text-primary text-sm font-medium"
+              >
+                Documents
+              </Link>
+              <Link
                 href="/pharmacy/settings"
                 className="text-muted-foreground hover:text-primary text-sm font-medium"
               >
@@ -88,17 +97,6 @@ export default async function PharmacyLayout({
             <p className="mt-1">
               Please verify your email address before accessing pharmacy
               management features.
-            </p>
-          </div>
-        ) : memberships.length === 0 ? (
-          <div className="border-border bg-background rounded-lg border p-8 text-center shadow-sm">
-            <h1 className="text-foreground text-xl font-semibold">
-              No Active Pharmacy Membership
-            </h1>
-            <p className="text-muted-foreground mx-auto mt-2 max-w-md text-sm">
-              Your account is signed in, but you are not currently assigned to
-              an active pharmacy. Pharmacy onboarding and invitation workflows
-              will be enabled in Phase 2D.
             </p>
           </div>
         ) : (

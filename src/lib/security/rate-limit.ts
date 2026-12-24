@@ -12,7 +12,9 @@ export type AuthRateLimitAction =
   | 'document_upload'
   | 'document_signed_url'
   | 'document_review'
-  | 'public_document_delivery';
+  | 'public_document_delivery'
+  | 'public_directory'
+  | 'public_storefront';
 
 export interface RateLimitRule {
   limit: number;
@@ -33,6 +35,8 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, RateLimitRule> =
     document_signed_url: { limit: 60, windowSeconds: 3600 },
     document_review: { limit: 60, windowSeconds: 3600 },
     public_document_delivery: { limit: 120, windowSeconds: 60 },
+    public_directory: { limit: 60, windowSeconds: 60 },
+    public_storefront: { limit: 120, windowSeconds: 60 },
   };
 
 export interface RateLimitDecision {

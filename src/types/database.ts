@@ -1324,6 +1324,28 @@ export type Database = {
           other_active_pharmacy_count: number;
         }[];
       };
+      get_configured_storefront: {
+        Args: Record<string, never>;
+        Returns: {
+          address_line: string | null;
+          city: string | null;
+          description: string | null;
+          display_name: string;
+          district: string | null;
+          last_stock_published_at: string | null;
+          licences: Json;
+          operating_hours: Json | null;
+          pharmacists: Json;
+          pharmacy_type: Database['public']['Enums']['pharmacy_type'];
+          pincode: string | null;
+          public_email: string | null;
+          public_phone: string | null;
+          slug: string;
+          status: Database['public']['Enums']['pharmacy_status'];
+          stock_enabled: boolean;
+          storefront_image_doc_id: string | null;
+        }[];
+      };
       promote_storefront_document_atomic: {
         Args: {
           p_admin_user_id: string;

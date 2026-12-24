@@ -42,8 +42,8 @@ const allSql = files
 
 const failures = [];
 
-if (files.length !== 10) {
-  failures.push(`Expected 10 migration files, found ${files.length}`);
+if (files.length < 10) {
+  failures.push(`Expected at least 10 migration files, found ${files.length}`);
 }
 
 for (const table of expectedTables) {

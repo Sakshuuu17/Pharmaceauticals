@@ -159,12 +159,21 @@ export type Database = {
           bucket: Database['public']['Enums']['bucket_type'];
           created_at: string;
           doc_category: Database['public']['Enums']['doc_category'];
+          expires_on: string | null;
           id: string;
           is_deleted: boolean;
           mime_type: string;
           object_path: string;
           pharmacy_id: string;
+          promoted_from_doc_id: string | null;
+          replaced_by_doc_id: string | null;
+          review_note: string | null;
+          review_status: Database['public']['Enums']['document_review_status'];
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          scan_status: Database['public']['Enums']['malware_scan_status'];
           size_bytes: number;
+          storage_deleted_at: string | null;
           uploaded_by: string;
         };
         ComputedFields: never;
@@ -172,24 +181,42 @@ export type Database = {
           bucket: Database['public']['Enums']['bucket_type'];
           created_at?: string;
           doc_category: Database['public']['Enums']['doc_category'];
+          expires_on?: string | null;
           id?: string;
           is_deleted?: boolean;
           mime_type: string;
           object_path: string;
           pharmacy_id: string;
+          promoted_from_doc_id?: string | null;
+          replaced_by_doc_id?: string | null;
+          review_note?: string | null;
+          review_status?: Database['public']['Enums']['document_review_status'];
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          scan_status?: Database['public']['Enums']['malware_scan_status'];
           size_bytes: number;
+          storage_deleted_at?: string | null;
           uploaded_by: string;
         };
         Update: {
           bucket?: Database['public']['Enums']['bucket_type'];
           created_at?: string;
           doc_category?: Database['public']['Enums']['doc_category'];
+          expires_on?: string | null;
           id?: string;
           is_deleted?: boolean;
           mime_type?: string;
           object_path?: string;
           pharmacy_id?: string;
+          promoted_from_doc_id?: string | null;
+          replaced_by_doc_id?: string | null;
+          review_note?: string | null;
+          review_status?: Database['public']['Enums']['document_review_status'];
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          scan_status?: Database['public']['Enums']['malware_scan_status'];
           size_bytes?: number;
+          storage_deleted_at?: string | null;
           uploaded_by?: string;
         };
         Relationships: [
@@ -205,6 +232,27 @@ export type Database = {
             columns: ['pharmacy_id'];
             isOneToOne: false;
             referencedRelation: 'public_pharmacy_profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'documents_promoted_from_doc_id_fkey';
+            columns: ['promoted_from_doc_id'];
+            isOneToOne: false;
+            referencedRelation: 'documents';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'documents_replaced_by_doc_id_fkey';
+            columns: ['replaced_by_doc_id'];
+            isOneToOne: false;
+            referencedRelation: 'documents';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'documents_reviewed_by_fkey';
+            columns: ['reviewed_by'];
+            isOneToOne: false;
+            referencedRelation: 'user_profiles';
             referencedColumns: ['id'];
           },
           {
@@ -291,6 +339,7 @@ export type Database = {
           address_line: string;
           city: string;
           created_at: string;
+          description: string | null;
           display_name: string;
           district: string;
           id: string;
@@ -311,6 +360,7 @@ export type Database = {
           address_line: string;
           city: string;
           created_at?: string;
+          description?: string | null;
           display_name: string;
           district: string;
           id?: string;
@@ -330,6 +380,7 @@ export type Database = {
           address_line?: string;
           city?: string;
           created_at?: string;
+          description?: string | null;
           display_name?: string;
           district?: string;
           id?: string;
@@ -1178,6 +1229,7 @@ export type Database = {
         Row: {
           address_line: string | null;
           city: string | null;
+          description: string | null;
           display_name: string;
           district: string | null;
           id: string;
@@ -1189,6 +1241,7 @@ export type Database = {
           public_phone: string | null;
           slug: string;
           status: Database['public']['Enums']['pharmacy_status'];
+          storefront_image_doc_id: string | null;
           storefront_image_path: string | null;
         };
         ComputedFields: never;
@@ -1225,6 +1278,45 @@ export type Database = {
       };
     };
     Functions: {
+      begin_revoke_promoted_document_atomic: {
+        Args: {
+          p_admin_user_id: string;
+          p_ip_hash: string;
+          p_public_doc_id: string;
+          p_reason: string;
+        };
+        Returns: {
+          already_completed: boolean;
+          object_path: string;
+          pharmacy_id: string;
+        }[];
+      };
+      complete_revoke_promoted_document_atomic: {
+        Args: {
+          p_admin_user_id: string;
+          p_ip_hash: string;
+          p_public_doc_id: string;
+          p_reason: string;
+        };
+        Returns: {
+          completed: boolean;
+          pharmacy_id: string;
+        }[];
+      };
+      decide_pharmacy_application_atomic: {
+        Args: {
+          p_admin_user_id: string;
+          p_application_id: string;
+          p_decision: Database['public']['Enums']['pharmacy_status'];
+          p_decision_note: string;
+          p_ip_hash: string;
+        };
+        Returns: {
+          application_id: string;
+          new_status: Database['public']['Enums']['pharmacy_status'];
+          pharmacy_id: string;
+        }[];
+      };
       get_assignment_conflict_summary: {
         Args: { p_assignment_id: string };
         Returns: {
@@ -1232,12 +1324,68 @@ export type Database = {
           other_active_pharmacy_count: number;
         }[];
       };
+      promote_storefront_document_atomic: {
+        Args: {
+          p_admin_user_id: string;
+          p_ip_hash: string;
+          p_mime_type: string;
+          p_public_object_path: string;
+          p_size_bytes: number;
+          p_source_doc_id: string;
+        };
+        Returns: {
+          pharmacy_id: string;
+          public_doc_id: string;
+        }[];
+      };
       publish_stock_snapshot: {
         Args: { p_pharmacy_id: string };
         Returns: string;
       };
+      request_legal_reverification_atomic: {
+        Args: {
+          p_actor_role: string;
+          p_actor_user_id: string;
+          p_ip_hash: string;
+          p_payload_snapshot: Json;
+          p_pharmacy_id: string;
+          p_reason: string;
+        };
+        Returns: {
+          application_id: string;
+          new_status: Database['public']['Enums']['pharmacy_status'];
+        }[];
+      };
+      review_document_atomic: {
+        Args: {
+          p_admin_user_id: string;
+          p_document_id: string;
+          p_ip_hash: string;
+          p_review_note: string;
+          p_review_status: Database['public']['Enums']['document_review_status'];
+        };
+        Returns: {
+          document_id: string;
+          new_review_status: Database['public']['Enums']['document_review_status'];
+          pharmacy_id: string;
+        }[];
+      };
       show_limit: { Args: Record<PropertyKey, never>; Returns: number };
       show_trgm: { Args: { '': string }; Returns: string[] };
+      submit_pharmacy_application_atomic: {
+        Args: {
+          p_actor_role: string;
+          p_actor_user_id: string;
+          p_ip_hash: string;
+          p_payload: Json;
+          p_pharmacy_id: string;
+        };
+        Returns: {
+          application_id: string;
+          new_status: Database['public']['Enums']['pharmacy_status'];
+          previous_status: Database['public']['Enums']['pharmacy_status'];
+        }[];
+      };
     };
     Enums: {
       application_type:
@@ -1263,11 +1411,22 @@ export type Database = {
         | 'storefront_image_approved'
         | 'ownership_proof'
         | 'other';
+      document_review_status:
+        | 'pending_upload'
+        | 'uploaded'
+        | 'pending_review'
+        | 'approved'
+        | 'rejected'
+        | 'replacement_required'
+        | 'expired'
+        | 'revoked';
       global_role: 'super_admin' | 'support_reviewer';
       lawful_basis_type:
         'consent' | 'statutory_obligation' | 'pending_legal_review';
       licence_form_type:
         'form_20' | 'form_21' | 'form_20b' | 'form_21b' | 'other';
+      malware_scan_status:
+        'pending_scan' | 'clean' | 'infected' | 'scan_unavailable';
       pharmacy_member_role: 'owner' | 'admin' | 'staff';
       pharmacy_status:
         | 'draft'
@@ -1451,6 +1610,16 @@ export const Constants = {
         'ownership_proof',
         'other',
       ],
+      document_review_status: [
+        'pending_upload',
+        'uploaded',
+        'pending_review',
+        'approved',
+        'rejected',
+        'replacement_required',
+        'expired',
+        'revoked',
+      ],
       global_role: ['super_admin', 'support_reviewer'],
       lawful_basis_type: [
         'consent',
@@ -1463,6 +1632,12 @@ export const Constants = {
         'form_20b',
         'form_21b',
         'other',
+      ],
+      malware_scan_status: [
+        'pending_scan',
+        'clean',
+        'infected',
+        'scan_unavailable',
       ],
       pharmacy_member_role: ['owner', 'admin', 'staff'],
       pharmacy_status: [

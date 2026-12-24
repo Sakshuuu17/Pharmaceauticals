@@ -377,12 +377,21 @@ test('ONB-AUD-01..04 & Profile Management: concurrency, actorRole, UUID validati
     .single();
   assert.equal(profileAudit?.actor_role, 'admin');
 
-  // 4. Public view exposes description when approved_active and omits legal_name
-  const { data: publicView } = await anonClient
+  // 4. Direct anon view access is denied (42501) after Migration 015; admin view check confirms description exposed & legal_name omitted
+  const { data: anonView, error: anonViewErr } = await anonClient
     .from('public_pharmacy_profiles')
     .select('*')
     .eq('id', pharmacyId)
     .single();
+  assert.equal(anonView, null);
+  assert.equal(anonViewErr?.code, '42501');
+
+  const { data: publicView, error: adminViewErr } = await admin
+    .from('public_pharmacy_profiles')
+    .select('*')
+    .eq('id', pharmacyId)
+    .single();
+  assert.equal(adminViewErr, null);
   assert.equal(publicView?.display_name, `Updated Display ${suffix}`);
   assert.equal(publicView?.description, 'Verified local community pharmacy.');
   assert.equal('legal_name' in (publicView ?? {}), false);

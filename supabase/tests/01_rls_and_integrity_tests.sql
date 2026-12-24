@@ -7,7 +7,7 @@
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgtap;
-SELECT plan(33);
+SELECT plan(44);
 
 -- =========================================================================
 -- A. Structural & Privilege Checks (1–7)
@@ -358,6 +358,118 @@ SELECT throws_ok(
   '42501',
   NULL,
   'AUD-2B-07: Direct authenticated INSERT into public_media fails with 42501'
+);
+
+-- =========================================================================
+-- G. Migration 015: Single-Pharmacy View Revocation & Storefront RPC (34–44)
+-- =========================================================================
+RESET ROLE;
+
+SELECT ok(
+  NOT has_table_privilege('anon', 'public.public_pharmacy_profiles', 'SELECT')
+  AND NOT has_table_privilege('authenticated', 'public.public_pharmacy_profiles', 'SELECT')
+  AND NOT has_table_privilege('anon', 'public.public_pharmacy_slug_redirects', 'SELECT')
+  AND NOT has_table_privilege('authenticated', 'public.public_pharmacy_slug_redirects', 'SELECT')
+  AND NOT has_table_privilege('anon', 'public.public_pharmacy_licences', 'SELECT')
+  AND NOT has_table_privilege('authenticated', 'public.public_pharmacy_licences', 'SELECT')
+  AND NOT has_table_privilege('anon', 'public.public_pharmacy_pharmacists', 'SELECT')
+  AND NOT has_table_privilege('authenticated', 'public.public_pharmacy_pharmacists', 'SELECT')
+  AND NOT has_table_privilege('anon', 'public.public_published_stock', 'SELECT')
+  AND NOT has_table_privilege('authenticated', 'public.public_published_stock', 'SELECT'),
+  'M015: anon and authenticated have zero SELECT privileges on all five public_* views'
+);
+
+SET LOCAL ROLE anon;
+SELECT throws_ok(
+  $$SELECT 1 FROM public.public_pharmacy_profiles LIMIT 1$$,
+  '42501',
+  NULL,
+  'M015: anon SELECT on public_pharmacy_profiles fails with 42501'
+);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SELECT throws_ok(
+  $$SELECT 1 FROM public.public_published_stock LIMIT 1$$,
+  '42501',
+  NULL,
+  'M015: authenticated SELECT on public_published_stock fails with 42501'
+);
+
+RESET ROLE;
+SELECT ok(
+  NOT has_function_privilege('anon', 'public.get_configured_storefront()', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'public.get_configured_storefront()', 'EXECUTE')
+  AND has_function_privilege('service_role', 'public.get_configured_storefront()', 'EXECUTE'),
+  'M015: get_configured_storefront() EXECUTE granted strictly to service_role'
+);
+
+SET LOCAL ROLE anon;
+SELECT throws_ok(
+  $$SELECT * FROM public.get_configured_storefront()$$,
+  '42501',
+  NULL,
+  'M015: anon cannot execute get_configured_storefront()'
+);
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+SELECT throws_ok(
+  $$SELECT * FROM public.get_configured_storefront()$$,
+  '42501',
+  NULL,
+  'M015: authenticated cannot execute get_configured_storefront()'
+);
+
+SET LOCAL ROLE anon;
+SELECT is(
+  (SELECT count(*)::int FROM public.platform_settings WHERE key IN ('client_pharmacy_slug', 'public_stock_enabled')),
+  0,
+  'M015: private platform_settings keys are hidden from anon'
+);
+
+RESET ROLE;
+UPDATE public.platform_settings
+SET value = 'null'::jsonb
+WHERE key = 'client_pharmacy_slug';
+
+SET LOCAL ROLE service_role;
+SELECT is(
+  (SELECT count(*)::int FROM public.get_configured_storefront()),
+  0,
+  'M015: null/unconfigured client_pharmacy_slug returns 0 rows safely'
+);
+
+RESET ROLE;
+UPDATE public.platform_settings
+SET value = '"demo-awadh-medical-lucknow"'::jsonb
+WHERE key = 'client_pharmacy_slug';
+
+SET LOCAL ROLE service_role;
+SELECT is(
+  (SELECT count(*)::int FROM public.get_configured_storefront() WHERE slug = 'demo-awadh-medical-lucknow'),
+  1,
+  'M015: service_role receives only configured approved_active pharmacy'
+);
+
+RESET ROLE;
+SELECT ok(
+  pg_get_function_result('public.get_configured_storefront()'::regprocedure) NOT LIKE '%legal_name%'
+  AND pg_get_function_result('public.get_configured_storefront()'::regprocedure) NOT LIKE '%issued_on%'
+  AND pg_get_function_result('public.get_configured_storefront()'::regprocedure) NOT LIKE '%retention_due_on%'
+  AND pg_get_function_result('public.get_configured_storefront()'::regprocedure) NOT LIKE '%object_path%',
+  'M015: get_configured_storefront() return signature excludes private/legal/storage columns'
+);
+
+UPDATE public.platform_settings
+SET value = (SELECT to_jsonb(slug) FROM public.pharmacies WHERE id = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc')
+WHERE key = 'client_pharmacy_slug';
+
+SET LOCAL ROLE service_role;
+SELECT is(
+  (SELECT count(*)::int FROM public.get_configured_storefront()),
+  0,
+  'M015: inactive/unpublished configured pharmacy returns 0 rows'
 );
 
 RESET ROLE;

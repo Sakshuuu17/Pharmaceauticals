@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { ApiError, errorResponse, handleApiError } from '@/lib/http/errors';
+import {
+  ApiError,
+  handleApiError,
+  methodNotAllowedResponse,
+} from '@/lib/http/errors';
 import { getTrustedClientIp } from '@/lib/security/client-ip';
 import { enforceAuthRateLimit } from '@/lib/security/rate-limit';
 import { getConfiguredStorefront } from '@/services/public/storefront.service';
@@ -49,16 +53,17 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST() {
-  const requestId = crypto.randomUUID();
-  const response = errorResponse(
-    405,
-    'METHOD_NOT_ALLOWED',
-    'Method not allowed.'
-  );
-  Object.entries(PUBLIC_STOREFRONT_HEADERS).forEach(([k, v]) => {
-    response.headers.set(k, v);
-  });
-  response.headers.set('Allow', 'GET');
-  response.headers.set('X-Request-Id', requestId);
-  return response;
+  return methodNotAllowedResponse('GET', PUBLIC_STOREFRONT_HEADERS);
+}
+
+export async function PUT() {
+  return methodNotAllowedResponse('GET', PUBLIC_STOREFRONT_HEADERS);
+}
+
+export async function PATCH() {
+  return methodNotAllowedResponse('GET', PUBLIC_STOREFRONT_HEADERS);
+}
+
+export async function DELETE() {
+  return methodNotAllowedResponse('GET', PUBLIC_STOREFRONT_HEADERS);
 }

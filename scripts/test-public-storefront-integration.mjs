@@ -253,35 +253,37 @@ test('Phase 2F.1.2.5.3: Single-pharmacy storefront integration (RPC, mismatch, s
     "SELECT pg_stat_clear_snapshot(); SELECT (pg_stat_get_numscans('public.pharmacies'::regclass) + pg_stat_get_numscans('public.platform_settings'::regclass) + pg_stat_get_tuples_inserted('public.pharmacies'::regclass) + pg_stat_get_tuples_updated('public.pharmacies'::regclass) + pg_stat_get_tuples_deleted('public.pharmacies'::regclass) + pg_stat_get_tuples_updated('public.platform_settings'::regclass))::text;";
   const beforePostStats = runLocalPsql(statQuery).split('\n').pop();
 
-  const resPost = await fetch(`${APP_BASE_URL}/api/v1/public/storefront`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ slug: `other-tenant-${suffix}` }),
-  });
-  assert.equal(resPost.status, 405);
-  assert.equal(
-    resPost.headers.get('cache-control'),
-    'no-store, private, no-cache, max-age=0'
-  );
-  assert.equal(resPost.headers.get('pragma'), 'no-cache');
-  assert.equal(resPost.headers.get('expires'), '0');
-  assert.equal(resPost.headers.get('allow'), 'GET');
-  assert.equal(resPost.headers.get('x-content-type-options'), 'nosniff');
-  assert.equal(resPost.headers.get('x-frame-options'), 'DENY');
-  assert.ok(resPost.headers.get('x-request-id'));
-  const resPostText = await resPost.text();
-  assert.equal(resPostText.includes(CONFIGURED_SLUG), false);
-  assert.equal(resPostText.includes(`other-tenant-${suffix}`), false);
-  const resPostBody = JSON.parse(resPostText);
-  assert.deepEqual(Object.keys(resPostBody), ['error']);
-  assert.equal(resPostBody.error?.code, 'METHOD_NOT_ALLOWED');
-  assert.equal(typeof resPostBody.error?.message, 'string');
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    const resMethod = await fetch(`${APP_BASE_URL}/api/v1/public/storefront`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug: `other-tenant-${suffix}` }),
+    });
+    assert.equal(resMethod.status, 405, `Expected 405 for ${method}`);
+    assert.equal(
+      resMethod.headers.get('cache-control'),
+      'no-store, private, no-cache, max-age=0'
+    );
+    assert.equal(resMethod.headers.get('pragma'), 'no-cache');
+    assert.equal(resMethod.headers.get('expires'), '0');
+    assert.equal(resMethod.headers.get('allow'), 'GET');
+    assert.equal(resMethod.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(resMethod.headers.get('x-frame-options'), 'DENY');
+    assert.ok(resMethod.headers.get('x-request-id'));
+    const resMethodText = await resMethod.text();
+    assert.equal(resMethodText.includes(CONFIGURED_SLUG), false);
+    assert.equal(resMethodText.includes(`other-tenant-${suffix}`), false);
+    const resMethodBody = JSON.parse(resMethodText);
+    assert.deepEqual(Object.keys(resMethodBody), ['error']);
+    assert.equal(resMethodBody.error?.code, 'METHOD_NOT_ALLOWED');
+    assert.equal(typeof resMethodBody.error?.message, 'string');
+  }
 
   const afterPostStats = runLocalPsql(statQuery).split('\n').pop();
   assert.equal(
     afterPostStats,
     beforePostStats,
-    'POST /api/v1/public/storefront must not trigger any DB scan or mutation'
+    'Unsupported methods on /api/v1/public/storefront must not trigger any DB scan or mutation'
   );
 
   // Confirm GET still returns the configured single pharmacy after POST rejection
@@ -307,17 +309,37 @@ test('Phase 2F.1.2.5.3: Single-pharmacy storefront integration (RPC, mismatch, s
   const img404 = await fetch(`${APP_BASE_URL}${body.storefrontImageUrl}`);
   assert.equal(img404.status, 404);
 
-  // 6. Suspended -> 200 neutral redacted status; draft -> 404
-  await admin
-    .from('pharmacies')
-    .update({ status: 'suspended' })
-    .eq('id', configuredPharmacy.id);
-  const resSusp = await fetch(`${APP_BASE_URL}/api/v1/public/storefront`);
-  assert.equal(resSusp.status, 200);
-  const suspBody = await resSusp.json();
-  assert.equal(suspBody.status, 'suspended');
-  assert.equal(suspBody.addressLine, null);
-  assert.equal(suspBody.publicPhone, null);
+  // 6. Suspended & permanently_closed -> 200 neutral redacted status; draft -> 404
+  for (const redactedStatus of ['suspended', 'permanently_closed']) {
+    await admin
+      .from('pharmacies')
+      .update({ status: redactedStatus })
+      .eq('id', configuredPharmacy.id);
+    const resRedacted = await fetch(`${APP_BASE_URL}/api/v1/public/storefront`);
+    assert.equal(resRedacted.status, 200);
+    assert.equal(
+      resRedacted.headers.get('cache-control'),
+      'no-store, private, no-cache, max-age=0'
+    );
+    const redactedBody = await resRedacted.json();
+    assert.equal(redactedBody.slug, CONFIGURED_SLUG);
+    assert.equal(redactedBody.status, redactedStatus);
+    assert.equal(redactedBody.addressLine, null);
+    assert.equal(redactedBody.district, null);
+    assert.equal(redactedBody.city, null);
+    assert.equal(redactedBody.pincode, null);
+    assert.equal(redactedBody.publicPhone, null);
+    assert.equal(redactedBody.publicEmail, null);
+    assert.equal(redactedBody.operatingHours, null);
+    assert.equal(redactedBody.description, null);
+    assert.equal(redactedBody.storefrontImageUrl, null);
+    assert.equal(redactedBody.lastStockPublishedAt, null);
+    assert.deepEqual(redactedBody.licences, []);
+    assert.deepEqual(redactedBody.pharmacists, []);
+    assert.equal(redactedBody.stockEnabled, false);
+    assert.deepEqual(redactedBody.stock, []);
+    assert.equal(redactedBody.stockDisclaimer, null);
+  }
 
   await admin
     .from('pharmacies')

@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { ApiError, handleApiError } from '@/lib/http/errors';
+import {
+  ApiError,
+  handleApiError,
+  methodNotAllowedResponse,
+} from '@/lib/http/errors';
 import { getTrustedClientIp } from '@/lib/security/client-ip';
 import { enforceAuthRateLimit } from '@/lib/security/rate-limit';
 
@@ -33,4 +37,20 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     response.headers.set('X-Request-Id', requestId);
     return response;
   }
+}
+
+export async function POST() {
+  return methodNotAllowedResponse('GET', RETIRED_DIRECTORY_HEADERS);
+}
+
+export async function PUT() {
+  return methodNotAllowedResponse('GET', RETIRED_DIRECTORY_HEADERS);
+}
+
+export async function PATCH() {
+  return methodNotAllowedResponse('GET', RETIRED_DIRECTORY_HEADERS);
+}
+
+export async function DELETE() {
+  return methodNotAllowedResponse('GET', RETIRED_DIRECTORY_HEADERS);
 }

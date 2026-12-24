@@ -212,18 +212,16 @@ async function run() {
 
     await new Promise((r) => setTimeout(r, 2200));
     const expiredFetch = await fetch(signedShort.data.signedUrl);
-    assert.notEqual(
-      expiredFetch.status,
-      200,
-      'Expired signed URL must be rejected'
+    assert.ok(
+      [400, 403].includes(expiredFetch.status),
+      `Expired signed URL must be rejected with 400 or 403, got ${expiredFetch.status}`
     );
 
     const anonPublicUrl = `${LOCAL_URL}/storage/v1/object/public/private_docs/${uploadedPath}`;
     const anonFetch = await fetch(anonPublicUrl);
-    assert.notEqual(
-      anonFetch.status,
-      200,
-      'Anonymous public URL to private_docs must fail'
+    assert.ok(
+      [400, 403, 404].includes(anonFetch.status),
+      `Anonymous public URL to private_docs must be rejected with 400, 403, or 404, got ${anonFetch.status}`
     );
     console.log(
       'CHECK 6 PASS: Signed URL works before expiry, fails after expiry, anon public URL denied.'

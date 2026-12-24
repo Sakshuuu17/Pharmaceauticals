@@ -1,0 +1,14 @@
+# Phase 2D.5.1 — Security Evidence Register
+
+**Project:** PharmaSite (VinayakAI)  
+**Date:** December 24, 2026
+
+| ID | Claim Tested | Test / Method | Expected Behavior | Actual Observed Behavior | Evidence | Result | Limitation |
+| --- | --- | --- | --- | --- | --- | :---: | --- |
+| `EV-01` | Revocation RPCs deny `anon` and `authenticated` | `psql` `SET LOCAL ROLE authenticated` / `anon` | `permission denied for function` | Denied immediately for `begin_revoke_promoted_document_atomic` and `request_legal_reverification_atomic` | `psql` runtime output + `information_schema.routine_privileges` | **PASS** | None |
+| `EV-02` | Public media URL accessibility across revocation lifecycle (`DOC-AUD-01`) | Live HTTP probe against `127.0.0.1:3097` & `55321` | `200` before; `403` for non-admin; retryable after Storage fail; non-200 after deletion; `409` repeat | `sBefore=200`, `ownRev=403`, `supRev=403`, `sMid=200` (`storage_deleted_at=null`), `retryStatus=200`, `sAfter=400`, `repeatStatus=409` | Live `REVOCATION_PROBE` output | **PASS** | While `storage_deleted_at IS NULL`, direct Storage URL remains `200` until retry completes |
+| `EV-03` | Two-phase revocation handles DB, Storage, and audit failures (`DOC-AUD-01`) | `scripts/test-document-unit.mjs` | Storage fail returns `502` without `completeRevoke`; retry succeeds; DB fail aborts before Storage | `4/4` unit tests passed | `test-document-unit.mjs` (`17/17` suite) | **PASS** | Uses injected `RevocationDeps` for deterministic fault injection |
+| `EV-04` | Signed URL fetches real PDF, rejects tamper/invalid/deleted (`DOC-AUD-02`) | `scripts/test-document-integration.mjs` | `200` + `%PDF-1.4` on valid URL; non-200 on tamper/deleted; `400`/`404` on bad/missing ID | All assertions passed (`1/1`) | `test-document-integration.mjs` | **PASS** | None |
+| `EV-05` | Signed URL genuinely expires (`DOC-AUD-02`) | Live `createSignedUrl(..., 1)` + `2.2s` wait + `test-storage-http-api.mjs` Check 6 | `200` before expiry; non-200 after expiry | `beforeStatus=200`, `afterStatus=400` | Live `EXPIRY_CHECK` + `test-storage-http-api.mjs` (`6/6`) | **PASS** | Uses 1s TTL against local Storage rather than waiting 300s |
+| `EV-06` | Unverified user rejected via real HTTP (`PROF-AUD-01`) | `scripts/test-profile-and-concurrency.mjs` | `403 EMAIL_NOT_VERIFIED`, `0` DB rows; `201` after confirm | `403 EMAIL_NOT_VERIFIED`, `0` rows, `201` after confirm | `test-profile-and-concurrency.mjs` (`1/1`) | **PASS** | `email_confirmed_at` cleared via local DB for test setup |
+| `EV-07` | Concurrent legal reverification is atomic (`PROF-AUD-02`) | `scripts/test-profile-and-concurrency.mjs` `Promise.all` | `[201, 409]`, `1` `re_verification` application row | `[201, 409]`, `1` application row | `test-profile-and-concurrency.mjs` (`1/1`) | **PASS** | None |

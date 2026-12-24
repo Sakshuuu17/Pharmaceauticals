@@ -12,6 +12,8 @@ export async function createSupabaseServerClient() {
   const env = getPublicEnv();
   const cookieStore = await cookies();
 
+  const isHttps = env.NEXT_PUBLIC_SITE_URL.startsWith('https://');
+
   return createServerClient<Database>(
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -23,7 +25,13 @@ export async function createSupabaseServerClient() {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
+              cookieStore.set(name, value, {
+                ...options,
+                httpOnly: true,
+                sameSite: 'lax',
+                path: '/',
+                secure: isHttps,
+              })
             );
           } catch {
             // Safe to ignore when called from a Server Component render.

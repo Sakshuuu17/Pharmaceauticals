@@ -14,7 +14,9 @@ export type AuthRateLimitAction =
   | 'document_review'
   | 'public_document_delivery'
   | 'public_directory'
-  | 'public_storefront';
+  | 'public_storefront'
+  | 'account_read'
+  | 'account_update';
 
 export interface RateLimitRule {
   limit: number;
@@ -37,6 +39,8 @@ export const AUTH_RATE_LIMIT_RULES: Record<AuthRateLimitAction, RateLimitRule> =
     public_document_delivery: { limit: 120, windowSeconds: 60 },
     public_directory: { limit: 60, windowSeconds: 60 },
     public_storefront: { limit: 120, windowSeconds: 60 },
+    account_read: { limit: 60, windowSeconds: 60 },
+    account_update: { limit: 20, windowSeconds: 3600 },
   };
 
 export interface RateLimitDecision {

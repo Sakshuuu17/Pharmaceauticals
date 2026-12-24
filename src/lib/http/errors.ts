@@ -20,31 +20,59 @@ export class ApiError extends Error {
   }
 }
 
+export interface ErrorResponseOptions {
+  requestId?: string;
+  headers?: Record<string, string>;
+}
+
 export function errorResponse(
   status: number,
   code: string,
-  message: string
+  message: string,
+  options?: ErrorResponseOptions
 ): NextResponse {
-  return NextResponse.json(
+  const response = NextResponse.json(
     {
       error: {
         code,
         message,
+        ...(options?.requestId ? { requestId: options.requestId } : {}),
       },
     },
     { status }
   );
+
+  if (options?.headers) {
+    Object.entries(options.headers).forEach(([k, v]) => {
+      response.headers.set(k, v);
+    });
+  }
+
+  response.headers.set(
+    'X-Request-Id',
+    options?.requestId ?? crypto.randomUUID()
+  );
+
+  return response;
 }
 
-export function handleApiError(err: unknown): NextResponse {
+export function handleApiError(
+  err: unknown,
+  requestId?: string,
+  headers?: Record<string, string>
+): NextResponse {
+  const options: ErrorResponseOptions | undefined =
+    requestId || headers ? { requestId, headers } : undefined;
+
   if (err instanceof ApiError) {
-    return errorResponse(err.status, err.code, err.message);
+    return errorResponse(err.status, err.code, err.message, options);
   }
 
   return errorResponse(
     500,
     'INTERNAL_ERROR',
-    'An unexpected error occurred. Please try again later.'
+    'An unexpected error occurred. Please try again later.',
+    options
   );
 }
 
@@ -59,12 +87,9 @@ export function methodNotAllowedResponse(
   const response = errorResponse(
     405,
     'METHOD_NOT_ALLOWED',
-    'Method not allowed.'
+    'Method not allowed.',
+    { headers: extraHeaders }
   );
-  Object.entries(extraHeaders).forEach(([k, v]) => {
-    response.headers.set(k, v);
-  });
   response.headers.set('Allow', allowedMethods);
-  response.headers.set('X-Request-Id', crypto.randomUUID());
   return response;
 }
